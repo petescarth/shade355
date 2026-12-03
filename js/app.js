@@ -1278,14 +1278,26 @@
     }
   });
 
-  // ==================== WIND TUNNEL MODULE REFERENCE ====================
+  // ==================== WIND TUNNEL & TRAFFIC MODULE REFERENCES ====================
   let windTunnel = null;
+  let trafficSim = null;
+  let appMode = 'solar'; // 'solar' | 'wind' | 'traffic'
 
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!pointerDownPos || e.button !== 0) return;
     const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
     pointerDownPos = null;
     if (dist > 5) return; // Was a drag/orbit, not a click
+
+    // In Traffic & SCATS mode, clicking any 3D signal controller beacon selects that TSC
+    if (trafficSim && trafficSim.isActive()) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouseNDC, camera);
+      if (trafficSim.onSceneClick(raycaster)) return;
+      return; // Avoid altering Solar building inspector while in Traffic mode
+    }
 
     // In Wind Tunnel mode, clicking terrain or rooftop drops the 3D wind probe
     if (windTunnel && windTunnel.isActive()) {
@@ -1411,6 +1423,7 @@
     }
     runImpactScan();
     if (windTunnel) windTunnel.onProposedChanged();
+    if (trafficSim) trafficSim.onProposedChanged();
   }
 
   function switchTab(tabName) {
@@ -1445,25 +1458,26 @@
     state.playSpeed = Number(e.target.value);
   });
 
+  function applyProposedScenario(sc) {
+    state.activeScenario = sc;
+    document.querySelectorAll('[data-scenario]').forEach((b) => b.classList.toggle('active-red', b.dataset.scenario === sc));
+    if (sc === 'approved') {
+      state.proposedEnabled = true; state.proposedHeight = 76.4; state.proposedSiteCover = 60;
+    } else if (sc === 'cover50') {
+      state.proposedEnabled = true; state.proposedHeight = 76.4; state.proposedSiteCover = 50;
+    } else if (sc === 'hdr2') {
+      state.proposedEnabled = true; state.proposedHeight = 50.0; state.proposedSiteCover = 50;
+    } else if (sc === 'statutory') {
+      state.proposedEnabled = true; state.proposedHeight = 27.0; state.proposedSiteCover = 50;
+    } else if (sc === 'off') {
+      state.proposedEnabled = false;
+    }
+    updateProposedUI();
+  }
+
   // Scenario pills
   document.querySelectorAll('[data-scenario]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sc = btn.dataset.scenario;
-      state.activeScenario = sc;
-      document.querySelectorAll('[data-scenario]').forEach((b) => b.classList.toggle('active-red', b === btn));
-      if (sc === 'approved') {
-        state.proposedEnabled = true; state.proposedHeight = 76.4; state.proposedSiteCover = 60;
-      } else if (sc === 'cover50') {
-        state.proposedEnabled = true; state.proposedHeight = 76.4; state.proposedSiteCover = 50;
-      } else if (sc === 'hdr2') {
-        state.proposedEnabled = true; state.proposedHeight = 50.0; state.proposedSiteCover = 50;
-      } else if (sc === 'statutory') {
-        state.proposedEnabled = true; state.proposedHeight = 27.0; state.proposedSiteCover = 50;
-      } else if (sc === 'off') {
-        state.proposedEnabled = false;
-      }
-      updateProposedUI();
-    });
+    btn.addEventListener('click', () => applyProposedScenario(btn.dataset.scenario));
   });
 
   document.getElementById('toggle-proposed').addEventListener('change', (e) => {
@@ -1659,8 +1673,9 @@
       setMinutes(nextM);
     }
 
-    // Step 3D Wind Tunnel streamlines when active
+    // Step 3D Wind Tunnel streamlines & Traffic simulation when active
     if (windTunnel) windTunnel.animate(dt);
+    if (trafficSim) trafficSim.animate(dt);
 
     controls.update();
 
@@ -1688,13 +1703,71 @@
       sceneData: DATA,
       windClimate: window.WIND_CLIMATE,
       getAppState: () => state,
-      flyTo,
-      onModeChange: (mode) => {
-        // Hide solar surface heatmap overlay when inspecting Wind Tunnel mode
-        if (overlayGroup) overlayGroup.visible = mode === 'solar';
-      }
+      flyTo
     });
   }
+
+  // Initialize 3D Traffic & SCATS Corridor Visualiser (100% Fact-Based)
+  if (window.initTrafficUI && window.TRAFFIC_DATA) {
+    trafficSim = window.initTrafficUI({
+      THREE,
+      scene,
+      camera,
+      shadingEngine: engine,
+      trafficData: window.TRAFFIC_DATA,
+      getAppState: () => state,
+      setProposedScenario: applyProposedScenario,
+      flyTo
+    });
+  }
+
+  // Unified 3-Mode Coordinator ('solar' | 'wind' | 'traffic')
+  function setAppMode(mode) {
+    appMode = (mode === 'wind' || mode === 'traffic') ? mode : 'solar';
+    const isSolar = appMode === 'solar';
+    const isWind = appMode === 'wind';
+    const isTraffic = appMode === 'traffic';
+
+    document.getElementById('mode-btn-solar')?.classList.toggle('active-solar', isSolar);
+    document.getElementById('mode-btn-wind')?.classList.toggle('active-wind', isWind);
+    document.getElementById('mode-btn-traffic')?.classList.toggle('active-traffic', isTraffic);
+
+    document.getElementById('sun-hud-pill').style.display = isSolar ? 'flex' : 'none';
+    document.getElementById('wind-hud-pill').style.display = isWind ? 'flex' : 'none';
+    document.getElementById('traffic-hud-pill').style.display = isTraffic ? 'flex' : 'none';
+
+    document.getElementById('solar-datetime-card').style.display = isSolar ? 'flex' : 'none';
+    document.getElementById('wind-left-controls').style.display = isWind ? 'flex' : 'none';
+    document.getElementById('traffic-left-controls').style.display = isTraffic ? 'flex' : 'none';
+
+    document.getElementById('left-panel-title').textContent = isTraffic
+      ? 'Traffic & SCATS Controls'
+      : isWind ? '3D Wind Tunnel & Scenarios' : 'Solar & Scenario Controls';
+
+    document.getElementById('right-solar-pane').style.display = isSolar ? 'flex' : 'none';
+    document.getElementById('right-wind-pane').style.display = isWind ? 'flex' : 'none';
+    document.getElementById('right-traffic-pane').style.display = isTraffic ? 'flex' : 'none';
+
+    document.getElementById('right-panel-title').textContent = isTraffic
+      ? 'Traffic Engineering Inspector'
+      : isWind ? 'Wind Tunnel Inspector' : 'Surface Shading Simulator';
+
+    document.getElementById('hint-click-action').innerHTML = isTraffic
+      ? '<kbd>Click</kbd> Any 3D Signal Beacon (TSC 88–221) to Inspect Lanes'
+      : isWind
+        ? '<kbd>Click</kbd> Street or Rooftop to Drop 3D Wind Probe'
+        : '<kbd>Click</kbd> Any Wall or Roof to Simulate % Shaded';
+
+    if (overlayGroup) overlayGroup.visible = isSolar;
+    if (sunArcGroup) sunArcGroup.visible = isSolar && state.showSunArc;
+
+    if (windTunnel) windTunnel.setActive(isWind);
+    if (trafficSim) trafficSim.setActive(isTraffic);
+  }
+
+  document.querySelectorAll('[data-appmode]').forEach((btn) => {
+    btn.addEventListener('click', () => setAppMode(btn.dataset.appmode));
+  });
 
   // Pre-select 8 Dunmore Terrace's most impacted facade on startup so the user immediately sees
   // the live 3D surface shading heatmap + daily % shaded chart in action!

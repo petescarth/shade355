@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const BBOX = [152.99485990, -27.48253927, 153.01241521, -27.46893391];
+const BBOX = [152.99485990, -27.48253927, 153.01241521, -27.46833391]; // Expanded +66m north to include TSC 221 (Hale St / Go Between Br)
 const [LON_MIN, LAT_MIN, LON_MAX, LAT_MAX] = BBOX;
 const LON0 = (LON_MIN + LON_MAX) / 2;
 const LAT0 = (LAT_MIN + LAT_MAX) / 2;
@@ -498,7 +498,8 @@ async function main() {
     tower50Area: Math.round(Math.abs(ringSignedArea(tower50Ring)))
   });
 
-  // 5. Fetch high-res basemap textures (1600x1392 JPEG) and encode as base64 data URIs for offline/file:// compatibility!
+  // 5. Fetch high-res basemap textures in Web Mercator (imageSR=3857) so Esri MapServer preserves exact BBOX
+  //    (imageSR=4326 forces equal degrees/pixel and expands latitude by ~12%, causing ~60m N/S drift!)
   console.log('4. Fetching high-res basemap textures (Light Gray, Streets, Satellite Aerial)...');
   const mapW = 1600, mapH = Math.round(1600 * (depthM / widthM));
   const basemaps = {};
@@ -507,11 +508,15 @@ async function main() {
     ['streets', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export'],
     ['aerial', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export']
   ]) {
-    const url = `${svc}?bbox=${BBOX.join(',')}&bboxSR=4326&imageSR=4326&size=${mapW},${mapH}&format=jpg&f=image`;
+    const url = `${svc}?bbox=${BBOX.join(',')}&bboxSR=4326&imageSR=3857&size=${mapW},${mapH}&format=jpg&f=image`;
     const r = await fetch(url);
     const buf = Buffer.from(await r.arrayBuffer());
-    basemaps[key] = 'data:image/jpeg;base64,' + buf.toString('base64');
-    console.log(`  Basemap "${key}": ${(buf.length / 1024).toFixed(1)} KB (${mapW}x${mapH})`);
+    if (r.ok && buf.length > 5000 && buf[0] === 0xff && buf[1] === 0xd8) {
+      basemaps[key] = 'data:image/jpeg;base64,' + buf.toString('base64');
+      console.log(`  Basemap "${key}": ${(buf.length / 1024).toFixed(1)} KB (${mapW}x${mapH})`);
+    } else {
+      console.warn(`  Warning: "${key}" returned HTTP ${r.status} (${buf.length} B) — keeping existing texture if present`);
+    }
   }
 
   // 6. Write compact data/scene-data.js and data/basemaps.js

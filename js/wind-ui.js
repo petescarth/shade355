@@ -937,44 +937,15 @@
     // ==================== EVENT BINDINGS ====================
     document.getElementById('wind-backend-badge').textContent = windEngine.gpuSolver.ok ? 'WebGL2 GPU' : 'CPU 3D';
 
-    // Mode switcher buttons
-    function setAppMode(mode) {
-      const isWind = mode === 'wind';
-      wState.active = isWind;
-      windGroup.visible = isWind;
-
-      document.getElementById('mode-btn-solar').classList.toggle('active-solar', !isWind);
-      document.getElementById('mode-btn-wind').classList.toggle('active-wind', isWind);
-      document.getElementById('sun-hud-pill').style.display = isWind ? 'none' : 'flex';
-      document.getElementById('wind-hud-pill').style.display = isWind ? 'flex' : 'none';
-
-      document.getElementById('solar-datetime-card').style.display = isWind ? 'none' : 'flex';
-      document.getElementById('wind-left-controls').style.display = isWind ? 'flex' : 'none';
-      document.getElementById('left-panel-title').textContent = isWind
-        ? '3D Wind Tunnel & Scenarios'
-        : 'Solar & Scenario Controls';
-
-      document.getElementById('right-solar-pane').style.display = isWind ? 'none' : 'flex';
-      document.getElementById('right-wind-pane').style.display = isWind ? 'flex' : 'none';
-      document.getElementById('right-panel-title').textContent = isWind
-        ? 'Wind Tunnel Inspector'
-        : 'Surface Shading Simulator';
-
-      document.getElementById('hint-click-action').innerHTML = isWind
-        ? '<kbd>Click</kbd> Street or Rooftop to Drop 3D Wind Probe'
-        : '<kbd>Click</kbd> Any Wall or Roof to Simulate % Shaded';
-
-      if (onModeChange) onModeChange(mode);
-
-      if (isWind) {
+    // Wind active toggle (coordinated cleanly by app.js across solar | wind | traffic)
+    function setWindActive(isWind) {
+      wState.active = !!isWind;
+      windGroup.visible = wState.active;
+      if (wState.active) {
         resetAllParticles();
         scheduleSolve(true);
       }
     }
-
-    document.querySelectorAll('[data-appmode]').forEach((btn) => {
-      btn.addEventListener('click', () => setAppMode(btn.dataset.appmode));
-    });
 
     // Wind right-panel tabs
     document.querySelectorAll('[data-wtab]').forEach((btn) => {
@@ -1134,7 +1105,7 @@
 
     return {
       isActive: () => wState.active,
-      setMode: setAppMode,
+      setActive: setWindActive,
       onProposedChanged: () => {
         wState.lastScanResult = null;
         const msgEl = document.getElementById('wind-scan-msg');

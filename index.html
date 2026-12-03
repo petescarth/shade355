@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>355 Coronation Dr — 3D Solar &amp; Surface Shading Simulator (Auchenflower / Milton, Brisbane)</title>
+  <title>355 Coronation Dr — 3D Solar, Wind &amp; Traffic Simulator (Auchenflower / Milton, Brisbane)</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -11,7 +11,7 @@
   <div id="loading-overlay">
     <div class="spinner"></div>
     <div class="loading-title">Building 3D Brisbane Urban Model…</div>
-    <div class="loading-sub" id="loading-status">Loading 1,570 measured buildings &amp; Queensland 0.5m LiDAR terrain</div>
+    <div class="loading-sub" id="loading-status">Loading 1,655 measured buildings, 0.5m LiDAR terrain &amp; live SCATS corridor</div>
   </div>
 
   <!-- 3D Viewport -->
@@ -22,14 +22,15 @@
     <div class="brand-pill glass">
       <div class="brand-dot"></div>
       <div>
-        <div class="brand-title">355 Coronation Dr · 3D Sun &amp; Shade Simulator</div>
-        <div class="brand-sub">Auchenflower / Milton · 1,570 Real BCC Buildings + 0.5m LiDAR Terrain</div>
+        <div class="brand-title">355 Coronation Dr · 3D Simulator</div>
+        <div class="brand-sub">Auchenflower / Milton · 1,655 BCC Buildings · LiDAR · SCATS</div>
       </div>
     </div>
 
     <div class="mode-switch-pill glass" role="tablist" aria-label="Simulation Mode">
       <button class="mode-btn active-solar" id="mode-btn-solar" data-appmode="solar">☀ Solar &amp; Shade</button>
       <button class="mode-btn" id="mode-btn-wind" data-appmode="wind">💨 Wind Tunnel</button>
+      <button class="mode-btn" id="mode-btn-traffic" data-appmode="traffic">🚦 Traffic &amp; SCATS</button>
     </div>
 
     <div class="sun-hud-pill glass" id="sun-hud-pill">
@@ -75,6 +76,25 @@
       <div class="sun-hud-item">
         <span class="sun-hud-label">355 Coro Tower</span>
         <span class="sun-hud-val red" id="whud-tower">23st · 76.4m</span>
+      </div>
+    </div>
+
+    <div class="sun-hud-pill glass" id="traffic-hud-pill" style="display:none">
+      <div class="sun-hud-item">
+        <span class="sun-hud-label">Telemetry Source</span>
+        <span class="sun-hud-val cyan" id="thud-source">OBSERVED · Live SCATS</span>
+      </div>
+      <div class="sun-hud-item">
+        <span class="sun-hud-label">TSC 203 Max DS</span>
+        <span class="sun-hud-val red" id="thud-ds203">—</span>
+      </div>
+      <div class="sun-hud-item">
+        <span class="sun-hud-label">Lang Pde EB Queue</span>
+        <span class="sun-hud-val amber" id="thud-langq">—</span>
+      </div>
+      <div class="sun-hud-item">
+        <span class="sun-hud-label">Before / After (Locked DA)</span>
+        <span class="sun-hud-val red" id="thud-ba">After DA · +41 net vph</span>
       </div>
     </div>
 
@@ -232,6 +252,178 @@
         </section>
       </div>
 
+      <!-- Traffic & SCATS Controls (Traffic Mode) -->
+      <div id="traffic-left-controls" style="display:none; flex-direction:column; gap:10px;">
+        <section class="section-card">
+          <div class="section-title">
+            <span>SCATS Telemetry &amp; Time Mode</span>
+            <button class="pill-btn" id="btn-traffic-refresh" style="flex:0 0 auto; padding:2px 7px; font-size:9.5px" title="Refresh live SCATS JSON feeds from vegcover.com">↻ Live</button>
+          </div>
+
+          <div class="pill-row">
+            <button class="pill-btn active-cyan" data-tmode="live" title="Live SCATS 60s feed from vegcover.com (BCC API fallback)">🔴 Live</button>
+            <button class="pill-btn" data-tmode="h24" title="Rolling 24-hour 5-minute replay covering AM &amp; PM peaks">24h Scrub</button>
+            <button class="pill-btn" data-tmode="audit2dec" title="Verified Wed 2 Dec 2026 17:11 AEST Technical Review Table 5 snapshot">2 Dec Audit</button>
+          </div>
+          <div class="pill-row">
+            <button class="pill-btn" data-tmode="diurnal" title="Multi-day 15-minute empirical archive (Tue-Thu / Mon-Fri / All)">15m Archive</button>
+            <button class="pill-btn" data-tmode="horizon" title="2026-2038 calibrated BPR &amp; static-phasing Akcelik sensitivity (Table 7)">2026–2038</button>
+          </div>
+
+          <div class="wind-status-bar">
+            <span id="traffic-feed-status">Loading SCATS…</span>
+            <span style="font-family:var(--mono); font-size:9.5px; color:var(--accent-cyan)">7 TSCs</span>
+          </div>
+
+          <!-- 24-Hr Scrub Controls -->
+          <div id="tctrl-h24" style="display:none; flex-direction:column; gap:5px; margin-top:2px">
+            <div class="control-row">
+              <label for="traffic-h24-slider">24-Hr Replay (5-Min Buckets)</label>
+              <span class="control-val" id="traffic-h24-val">—</span>
+            </div>
+            <input type="range" id="traffic-h24-slider" min="0" max="287" step="1" value="287" />
+            <button class="play-btn" id="btn-h24-play" style="padding:5px 8px; font-size:11px">▶ Play 24h</button>
+          </div>
+
+          <!-- Multi-Day 15-Min Diurnal Archive Controls -->
+          <div id="tctrl-diurnal" style="display:none; flex-direction:column; gap:5px; margin-top:2px">
+            <div class="wind-replay-row">
+              <select id="traffic-diurnal-cohort" style="flex:1">
+                <option value="All" selected>All Recorded Days</option>
+                <option value="Tue-Thu">Tue–Thu Core Peak</option>
+                <option value="Mon-Fri">Mon–Fri Weekday</option>
+                <option value="Sat-Sun">Sat–Sun Weekend</option>
+              </select>
+              <select id="traffic-diurnal-stat" style="width:74px">
+                <option value="p95" selected>P95 DS</option>
+                <option value="p85">P85 DS</option>
+                <option value="mean">Mean DS</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label for="traffic-diurnal-slider">15-Min Time of Day</label>
+              <span class="control-val" id="traffic-diurnal-val">08:00 AEST</span>
+            </div>
+            <input type="range" id="traffic-diurnal-slider" min="20" max="84" step="1" value="32" />
+          </div>
+
+          <!-- Future Horizon Controls (Table 7) -->
+          <div id="tctrl-horizon" style="display:none; flex-direction:column; gap:5px; margin-top:2px">
+            <div class="pill-row">
+              <button class="pill-btn" data-hyear="2026">2026</button>
+              <button class="pill-btn active-red" data-hyear="2028">2028</button>
+              <button class="pill-btn" data-hyear="2032">2032</button>
+              <button class="pill-btn" data-hyear="2038">2038</button>
+            </div>
+            <div class="wind-replay-row">
+              <select id="traffic-horizon-band" style="flex:1.2">
+                <option value="low">Low (1.0% p.a.)</option>
+                <option value="central" selected>Central (1.8% p.a.)</option>
+                <option value="empirical">Empirical (2.26% p.a.)</option>
+              </select>
+              <select id="traffic-horizon-cumul" style="flex:1">
+                <option value="nb">No-Build</option>
+                <option value="plus355" selected>+355 Coro</option>
+                <option value="cumul">Cumul. (+299)</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">
+            <span>Before vs. After (Locked DA)</span>
+            <span class="badge amber">DA / CODE</span>
+          </div>
+
+          <div class="pill-row">
+            <button class="pill-btn" data-tba="before" title="Existing Baseline: 13 dwellings (~4 vph), no DBL, 4 public bays intact">Before (Baseline)</button>
+            <button class="pill-btn active-red" data-tba="after" title="Approved DA A006954430: 23st, 90 units, 171 bays, LI-LO DBL">After (Approved DA)</button>
+          </div>
+
+          <div class="wind-note-box" id="traffic-da-lock-note" style="display:none; border-color:rgba(245,158,11,0.5); color:#fde68a">
+            <strong>Strict Fact Lock:</strong> Traffic metrics remain locked strictly to documented Baseline (4 vph) vs Approved DA (90 units / 171 bays) — no unverified yield scaling.
+          </div>
+
+          <div class="control-row" style="margin-top:2px">
+            <label>Trip Generation Basis (Table 6)</label>
+          </div>
+          <div class="probe-btn-grid">
+            <button class="pill-btn" data-tdemand="colliers" title="Colliers TER adopted rate: 0.30 vph/unit (27 gross / 23 net)">0.30 Colliers</button>
+            <button class="pill-btn" data-tdemand="rms3bed" title="RMS/BCC 60% 3-bed adjusted: 0.40 vph/unit (36 gross / 32 net)">0.40 RMS 3-Bed</button>
+            <button class="pill-btn active-red" data-tdemand="austroads" title="Austroads car-rich high-density: 0.50 vph/unit (45 gross / 41 net)">0.50 Austroads</button>
+            <button class="pill-btn" data-tdemand="bayrate" title="Parking-bay basis (0.316/bay × 171): 0.60 vph/unit (54 gross / 50 net)">0.60 Bay Rate</button>
+          </div>
+
+          <div class="control-row" style="margin-top:2px">
+            <label for="traffic-tau-slider">Entry Clearance Window (τ)</label>
+            <span class="control-val" id="traffic-tau-val">45 s</span>
+          </div>
+          <input type="range" id="traffic-tau-slider" min="30" max="60" step="5" value="45" />
+
+          <div class="control-row" style="margin-top:2px">
+            <label>Deterministic Conflict Replays</label>
+          </div>
+          <div class="pill-row">
+            <button class="pill-btn" id="btn-replay-rcv" title="Replay exact 10.235m RCV reverse-in (25BRT0483-01 Rev A) blocking WB lane 29m from TSC 203">▶ 10.2m RCV</button>
+            <button class="pill-btn" id="btn-replay-spill" title="Replay PM arrival burst on <6m bay vs 36m TAPS PSP Table 10 reservoir">▶ &lt;6m Spillback</button>
+          </div>
+
+          <div id="traffic-replay-box" style="display:none; flex-direction:column; gap:5px">
+            <label class="toggle-row" id="traffic-spill-compare-row" style="display:none">
+              <span>Compare 36m TAPS Compliant Bay</span>
+              <input type="checkbox" id="toggle-spill-compliant" />
+            </label>
+            <div class="wind-note-box" id="traffic-replay-readout" style="border-color:rgba(244,63,94,0.45)"></div>
+          </div>
+        </section>
+
+        <section class="section-card">
+          <div class="section-title">
+            <span>Traffic Camera &amp; 3D Layers</span>
+          </div>
+          <div class="probe-btn-grid">
+            <button class="pill-btn" data-tcam="tsc203">TSC 203 &amp; 6 Lang</button>
+            <button class="pill-btn" data-tcam="micro">29m Micro-Site</button>
+            <button class="pill-btn" data-tcam="dunmore">Dunmore LI-LO</button>
+            <button class="pill-btn" data-tcam="corridor">7-TSC Corridor</button>
+          </div>
+
+          <div class="traffic-ds-legend">
+            <span style="background:#22c55e">&lt;70%</span>
+            <span style="background:#38bdf8">70–89</span>
+            <span style="background:#f59e0b">90–100</span>
+            <span style="background:#f43f5e">101–124</span>
+            <span style="background:#d946ef">≥125%</span>
+          </div>
+
+          <label class="toggle-row" style="margin-top:2px">
+            <span>SCATS DS Corridor Ribbons</span>
+            <input type="checkbox" id="toggle-tr-ribbons" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Flow Rate Pulses (Visual Speed/VPH)</span>
+            <input type="checkbox" id="toggle-tr-vehicles" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Standing Queue Envelopes (6m/veh)</span>
+            <input type="checkbox" id="toggle-tr-queues" checked />
+          </label>
+          <label class="toggle-row">
+            <span>100m AO2.2(c) Signal Ring</span>
+            <input type="checkbox" id="toggle-tr-ring100" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Cond. 64 DBL, Bays &amp; &lt;6m Deficit</span>
+            <input type="checkbox" id="toggle-tr-micro" checked />
+          </label>
+          <label class="toggle-row">
+            <span>100% LI-LO Dunmore Diversion</span>
+            <input type="checkbox" id="toggle-tr-spillover" checked />
+          </label>
+        </section>
+      </div>
+
       <!-- Proposed 355 Coronation Drive Tower -->
       <section class="section-card">
         <div class="section-title">
@@ -310,7 +502,7 @@
       </section>
 
       <div class="source-note" id="source-note-box">
-        <strong>Data Sources:</strong> Building footprints &amp; measured heights (<code>BUILDINGHEIGHTM</code>) from Brisbane City Council Nearmap/LiDAR open data. Terrain from QLD 0.5m LiDAR DEM. Proposed tower parameters from BCC Approved Development Application <code>DA A006954430</code> (Rev B). 10-year wind climate (95,448 hrs) from Open-Meteo ERA5 &amp; Brisbane Airport (<code>YBBN</code>) METAR. Region: <code>152.9949,-27.4825</code> to <code>153.0124,-27.4689</code>.
+        <strong>Data Sources:</strong> Building footprints &amp; measured heights (<code>BUILDINGHEIGHTM</code>) and SDRN road centrelines from Brisbane City Council Open Data. Terrain from QLD 0.5m LiDAR DEM. Proposed tower parameters from BCC Approved DA <code>A006954430</code> (Rev B). 10-year wind climate from Open-Meteo ERA5 &amp; <code>YBBN</code> METAR. Live &amp; archived SCATS telemetry from BCC Open Data / <code>vegcover.com</code> (TSC 88–221). Region: <code>152.9949,-27.4825</code> to <code>153.0124,-27.4683</code>.
       </div>
     </div>
   </aside>
@@ -626,6 +818,192 @@
         </div>
       </div>
     </div>
+    <!-- Traffic & SCATS Tabs & Content -->
+    <div id="right-traffic-pane" style="display:none; flex-direction:column; flex:1; min-height:0;">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-ttab="audit">TSC &amp; Site Audit</button>
+        <button class="tab-btn" data-ttab="corridor">7-TSC Corridor</button>
+        <button class="tab-btn" data-ttab="trends">Trends &amp; Export</button>
+      </div>
+
+      <div class="panel-scroll">
+        <!-- TRAFFIC TAB 1: Selected TSC Lane Inspector + 6 Lang Pde Before/After Audit -->
+        <div id="ttab-audit" class="tab-pane active">
+          <section class="section-card">
+            <div class="section-title">
+              <span id="tinsp-title">TSC 203 — Coronation Dr &amp; Lang Pde</span>
+              <span class="badge green" id="tinsp-prov-badge">OBSERVED</span>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-box highlight-red">
+                <div class="kpi-label">Max Lane DS</div>
+                <div class="kpi-value" id="tinsp-kpi-ds">—</div>
+                <div class="kpi-sub" id="tinsp-kpi-regime">—</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">Cycle Time</div>
+                <div class="kpi-value" id="tinsp-kpi-ct" style="color:var(--accent-cyan)">—</div>
+                <div class="kpi-sub">SCATS ct</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">Cleared Flow</div>
+                <div class="kpi-value" id="tinsp-kpi-vph">—</div>
+                <div class="kpi-sub" id="tinsp-kpi-rf">vph</div>
+              </div>
+            </div>
+
+            <table class="stat-table" style="margin-top:4px">
+              <thead>
+                <tr>
+                  <th>Approach</th>
+                  <th>Max DS</th>
+                  <th>Flow</th>
+                  <th>Res. Q</th>
+                </tr>
+              </thead>
+              <tbody id="tinsp-approaches-body"></tbody>
+            </table>
+
+            <div class="chart-box" style="margin-top:4px">
+              <div class="chart-header">
+                <span><span style="color:#38bdf8">━</span> TSC Max DS &nbsp; <span style="color:#fb7185">━</span> SA-526 (Lang EB)</span>
+                <span id="traffic-tsc-chart-sub">SCATS DS%</span>
+              </div>
+              <svg id="traffic-tsc-chart-svg" viewBox="0 0 320 140"></svg>
+            </div>
+          </section>
+
+          <section class="section-card">
+            <div class="section-title">
+              <span>6 Lang Pde: Before → After Audit</span>
+              <span class="badge amber">DA / ANALYTICAL</span>
+            </div>
+            <table class="stat-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Base</th>
+                  <th>DA 23st</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="traffic-ba-body"></tbody>
+            </table>
+            <div class="wind-note-box" id="traffic-macro-nuance" style="margin-top:4px"></div>
+          </section>
+        </div>
+
+        <!-- TRAFFIC TAB 2: 7-TSC Corridor Audit (Table 5) + Google Micro-Segments (Table 4) -->
+        <div id="ttab-corridor" class="tab-pane">
+          <section class="section-card">
+            <div class="section-title">
+              <span>Coronation Dr 7-Signal Audit (SW → NE)</span>
+              <span class="badge green">OBSERVED</span>
+            </div>
+            <p style="font-size:10px; color:var(--text-muted); line-height:1.35">
+              Click any signalised intersection to inspect its approaches and fly the 3D camera directly to it. Faulty loops (e.g. TSC 87 SA-518) are excluded from DS averages.
+            </p>
+            <table class="stat-table">
+              <thead>
+                <tr>
+                  <th>TSC / Intersection</th>
+                  <th>ct</th>
+                  <th>Max DS</th>
+                  <th>vph</th>
+                </tr>
+              </thead>
+              <tbody id="traffic-corridor-body"></tbody>
+            </table>
+          </section>
+
+          <section class="section-card">
+            <div class="section-title">
+              <span>Google Directions Micro-Segments (Table 4)</span>
+              <span class="badge green">OBSERVED</span>
+            </div>
+            <table class="stat-table">
+              <thead>
+                <tr>
+                  <th>Segment</th>
+                  <th>3AM</th>
+                  <th>AM TTI</th>
+                  <th>Live</th>
+                </tr>
+              </thead>
+              <tbody id="traffic-google-body"></tbody>
+            </table>
+            <p style="font-size:9.5px; color:var(--text-muted); line-height:1.35">
+              Speeds in km/h (Live = Wed 2 Dec 2026, 17:21 AEST). Lang Parade EB 104m block fell to <strong>4.0 km/h</strong> (94s — slower than walking speed).
+            </p>
+          </section>
+        </div>
+
+        <!-- TRAFFIC TAB 3: 11.5-Yr BCC History, Peak Events, 2026-2038 Sensitivity & Export -->
+        <div id="ttab-trends" class="tab-pane">
+          <section class="section-card">
+            <div class="section-title">
+              <span>BCC 2019–2026 Coronation Dr Trend</span>
+              <span class="badge green">+2.25% CAGR</span>
+            </div>
+            <div class="chart-box">
+              <div class="chart-header">
+                <span><span style="color:#38bdf8">━</span> AWT (vpd) &nbsp; <span style="color:#fb7185">━</span> AM &nbsp; <span style="color:#f59e0b">┅</span> PM km/h</span>
+                <span>R² = 0.992</span>
+              </div>
+              <svg id="traffic-bcc-chart-svg" viewBox="0 0 320 136"></svg>
+            </div>
+            <div style="font-size:10px; color:var(--text-secondary); line-height:1.38">
+              2026 Jan–Oct AWT: <strong>72,026 vpd</strong> (Feb peak 76,814). Western feeder Moggill Rd: <strong>+3.48% CAGR</strong> vs Milton Rd <strong>+0.21%</strong>. PM speed eroded <strong>−32.4%</strong> (33.1 → 22.4 km/h).
+            </div>
+          </section>
+
+          <section class="section-card">
+            <div class="section-title">
+              <span>2026–2038 Sensitivity (Table 7)</span>
+              <span class="badge amber">ANALYTICAL</span>
+            </div>
+            <table class="stat-table">
+              <thead>
+                <tr>
+                  <th>Year</th>
+                  <th>AWT</th>
+                  <th>AM km/h</th>
+                  <th>Lang Q95</th>
+                </tr>
+              </thead>
+              <tbody id="traffic-forecast-body"></tbody>
+            </table>
+            <p style="font-size:9.5px; color:var(--text-muted); line-height:1.35">
+              Calibrated BPR speed (NB/+355/Cumul.) &amp; static-phasing Akcelik background queue sensitivity (*&gt;104m exceeds Dunmore Tce block). Not a SIDRA/VISSIM micro-simulation.
+            </p>
+          </section>
+
+          <section class="section-card">
+            <div class="section-title">
+              <span>Recorded Peak Saturation Episodes (TSC 203)</span>
+              <span class="badge green">ARCHIVED</span>
+            </div>
+            <div id="traffic-peak-events" style="display:flex; flex-direction:column; gap:5px"></div>
+            <div class="wind-note-box" id="traffic-audit-box" style="margin-top:4px"></div>
+          </section>
+
+          <section class="section-card">
+            <div class="section-title">
+              <span>Evidence Export &amp; Engineering Scope</span>
+              <span class="badge">APPENDIX</span>
+            </div>
+            <div class="pill-row">
+              <button class="action-btn secondary" id="btn-export-csv" style="padding:7px 8px; font-size:11px">⬇ Export CSV</button>
+              <button class="action-btn secondary" id="btn-export-json" style="padding:7px 8px; font-size:11px">⬇ Export JSON</button>
+            </div>
+            <p style="font-size:9.5px; color:var(--text-muted); line-height:1.38">
+              <strong>Engineering Disclaimer:</strong> Integrates empirical BCC SCATS loop telemetry, BCC 11.5-yr corridor archives, Google Directions telemetry, exact DA A006954430 / TAPS Code geometry, and transparent closed-form sensitivity equations. Not a substitute for calibrated RPEQ SIDRA Network / VISSIM micro-simulation (Action P3) or 7-day Dunmore Tce ATC tube counts (Action P2).
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
   </aside>
 
   <!-- Hover Tooltip -->
@@ -648,10 +1026,13 @@
   <script src="data/scene-data.js"></script>
   <script src="data/basemaps.js"></script>
   <script src="data/wind-climate.js"></script>
+  <script src="data/traffic-data.js"></script>
   <script src="js/solar.js"></script>
   <script src="js/raytracer.js"></script>
   <script src="js/wind-solver.js"></script>
   <script src="js/wind-ui.js"></script>
+  <script src="js/traffic-engine.js"></script>
+  <script src="js/traffic-ui.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

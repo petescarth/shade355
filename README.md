@@ -1,12 +1,13 @@
-# shade355 — 355 Coronation Drive 3D Solar, Shade & Wind Tunnel Simulator
+# shade355 — 355 Coronation Drive 3D Solar, Wind & Traffic Simulator
 
 **Live Demo:** https://petescarth.com/shade355/
 
-An interactive, zero-dependency-install 3D urban **solar overshadowing** and **3D wind tunnel (CFD)** simulator for the proposed **355 Coronation Drive & 6 Lang Parade, Auchenflower / Milton (Brisbane)** development (**DA `A006954430`**, *"Bloom"*).
+An interactive, zero-dependency-install 3D urban **solar overshadowing**, **3D wind tunnel (CFD)**, and **fact-based live SCATS traffic & congestion** simulator for the proposed **355 Coronation Drive & 6 Lang Parade, Auchenflower / Milton (Brisbane)** development (**DA `A006954430`**, *"Bloom"*).
 
-The simulator models **1,570 measured Brisbane buildings** over a **Queensland 0.5m LiDAR Digital Elevation Model (DEM)** across a **1,733.8 m × 1,507.6 m** study area, combining:
-1. WebGL real-time shadow mapping with a client-side **3D geometric ray-traced surface shading engine** (`% Shaded` on any building wall, roof, or whole exterior), and
-2. A client-side **3D incompressible Navier-Stokes wind tunnel solver** (`WebGL2 GPU` + `CPU` fallback) coupled with **10 years (`95,448` hours, 2016–2026)** of real Brisbane historical wind & gust records to assess pedestrian wind comfort, downwash, and storm edge cases.
+The simulator models **1,655 measured Brisbane buildings** over a **Queensland 0.5m LiDAR Digital Elevation Model (DEM)** across a **1,733.8 m × 1,574.1 m** study area (covering all 7 Coronation Drive SCATS signals from Sylvan Rd to Hale St / Go Between Bridge), combining:
+1. WebGL real-time shadow mapping with a client-side **3D geometric ray-traced surface shading engine** (`% Shaded` on any building wall, roof, or whole exterior),
+2. A client-side **3D incompressible Navier-Stokes wind tunnel solver** (`WebGL2 GPU` + `CPU` fallback) coupled with **10 years (`95,448` hours, 2016–2026)** of real Brisbane historical wind & gust records, and
+3. A **100% fact-based Traffic & SCATS Engineering Inspector** integrating live Brisbane City Council SCATS loop telemetry (`vegcover.com` 6-hr realtime, 24-hr 5-min replay & multi-week archive + direct BCC Open Data API fallback), official 11.5-year BCC corridor archives, Google Directions micro-segment matrices, exact DA `A006954430` / TAPS Code micro-site geometry, and locked **Existing Baseline vs. Approved DA (90 units / 171 bays)** Before/After analysis.
 
 ---
 
@@ -191,7 +192,13 @@ To refresh the 10-year Open-Meteo ERA5 + Brisbane Airport (`YBBN`) METAR histori
 node scripts/fetch_wind_history.mjs
 ```
 
-Note that [scripts/build_dataset.mjs](scripts/build_dataset.mjs) writes to `data/scene-data.js` and `data/basemaps.js`, and [scripts/fetch_wind_history.mjs](scripts/fetch_wind_history.mjs) writes to `data/wind-climate.js`.
+To refresh the offline traffic & road centreline bundle (`data/traffic-data.js`) from BCC SDRN roads, BCC monthly corridor reports, and live `vegcover.com` SCATS snapshots (note: online sessions automatically refresh live SCATS & BCC corridor telemetry on every load without rebuilding):
+
+```powershell
+node scripts/build_traffic_data.mjs
+```
+
+Note that [scripts/build_dataset.mjs](scripts/build_dataset.mjs) writes to `data/scene-data.js` and `data/basemaps.js`, [scripts/fetch_wind_history.mjs](scripts/fetch_wind_history.mjs) writes to `data/wind-climate.js`, and [scripts/build_traffic_data.mjs](scripts/build_traffic_data.mjs) writes to `data/traffic-data.js`.
 
 ---
 
