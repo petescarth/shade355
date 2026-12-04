@@ -700,8 +700,9 @@
         st.activeCount = 1;
         st.loopLen = headwayM;
       } else {
-        st.activeCount = clamp(Math.round(st.len / headwayM), 1, st.count);
-        st.loopLen = Math.max(st.len, st.activeCount * headwayM);
+        // Use Math.ceil so loopLen = activeCount * headwayM >= st.len guarantees EXACT headway & time-averaged Little's Law density!
+        st.activeCount = clamp(Math.ceil(st.len / headwayM), 1, st.count);
+        st.loopLen = st.activeCount * headwayM;
       }
 
       // Evenly redistribute vehicles whenever count or loop length changes meaningfully (prevents bunching!)
