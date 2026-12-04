@@ -654,8 +654,11 @@
     c299Sprite.scale.set(36, 11, 1);
     spilloverGroup.add(c299Sprite);
 
-    // ==================== 6. RATE-TRUE ANIMATED VEHICLE FLOW (InstancedMesh) ====================
-    const MAX_VEHICLES = 360;
+    // ==================== 6. LITTLE'S LAW (q = k*v) DENSITY-TRUE VEHICLE FLOW ====================
+    // Every stream obeys N = (q_vph * L_m) / (3600 * v_m/s) at 1:1 real-time speed so arterial vs.
+    // local residential density (e.g. 1,656 vph on Coro Dr NB vs. +34 vph = 1 car/106s on Dunmore Tce)
+    // is never visually exaggerated.
+    const MAX_VEHICLES = 450;
     const vehGeo = new THREE.BoxGeometry(4.4, 1.55, 1.95);
     const vehMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.15 });
     const vehMesh = new THREE.InstancedMesh(vehGeo, vehMat, MAX_VEHICLES);
@@ -667,19 +670,46 @@
     const vehDummy = new THREE.Object3D();
     const vehColor = new THREE.Color();
 
-    // Stream definitions: each stream holds a polyline, vehicle pool range, and dynamic speed/headway
+    // Stream definitions: polyline, pool range, real lane offsets (m), and dynamic q = k*v parameters
     const streams = [
-      { id: 'coro_nb', pts: coroNB, len: polylineLength(coroNB), start: 0,   count: 135, activeCount: 95, speedMs: 6.0, color: 0xe2e8f0, stopS: tscOrder.find((t) => t.tsc === '203').coroS - 12 },
-      { id: 'coro_sb', pts: coroSB.slice().reverse(), len: polylineLength(coroSB), start: 135, count: 100, activeCount: 70, speedMs: 7.5, color: 0xbae6fd, stopS: null },
-      { id: 'lang_eb', pts: langEbExact, len: polylineLength(langEbExact), start: 235, count: 45, activeCount: 24, speedMs: 2.2, color: 0xfda4af, stopS: polylineLength(langEbExact) - sg.stopLineS },
-      { id: 'lang_wb', pts: langWbExact, len: polylineLength(langWbExact), start: 280, count: 25, activeCount: 14, speedMs: 6.5, color: 0x67e8f9, stopS: null },
-      { id: 'lilo',    pts: liloPts, len: polylineLength(liloPts), start: 305, count: 55, activeCount: 0,  speedMs: 5.0, color: 0xfb923c, stopS: null }
+      { id: 'coro_nb', pts: coroNB, len: polylineLength(coroNB), start: 0,   count: 210, lanes: [-2.1, 0, 2.1], activeCount: 0, loopLen: 2400, speedMs: 5.4, color: 0xe2e8f0, stopS: tscOrder.find((t) => t.tsc === '203').coroS - 12 },
+      { id: 'coro_sb', pts: coroSB.slice().reverse(), len: polylineLength(coroSB), start: 210, count: 170, lanes: [-1.2, 1.2], activeCount: 0, loopLen: 2400, speedMs: 8.0, color: 0xbae6fd, stopS: null },
+      { id: 'lang_eb', pts: langEbExact, len: polylineLength(langEbExact), start: 380, count: 40, lanes: [-1.2, 1.2], activeCount: 0, loopLen: 120, speedMs: 2.2, color: 0xfda4af, stopS: polylineLength(langEbExact) - sg.stopLineS },
+      { id: 'lang_wb', pts: langWbExact, len: polylineLength(langWbExact), start: 420, count: 16, lanes: [0], activeCount: 0, loopLen: 150, speedMs: 9.4, color: 0x67e8f9, stopS: null },
+      { id: 'lilo',    pts: liloPts, len: polylineLength(liloPts), start: 436, count: 14, lanes: [0], activeCount: 0, loopLen: 660, speedMs: 4.39, color: 0xfb923c, stopS: null }
     ];
 
     const vehS = new Float32Array(MAX_VEHICLES);
-    for (const st of streams) {
-      for (let i = 0; i < st.count; i++) {
-        vehS[st.start + i] = (i / st.count) * st.len;
+
+    function applyLittlesLawStream(st, vph, speedMs, colorHex) {
+      st.speedMs = speedMs;
+      st.color = colorHex;
+      if (!vph || vph <= 0) {
+        st.activeCount = 0;
+        st.loopLen = st.len;
+        return;
+      }
+      // Exact spatial headway across the approach: h = (3600 * v_m/s) / q_vph
+      const headwayM = (3600 * speedMs) / vph;
+      const prevCount = st.activeCount;
+      const prevLoop = st.loopLen;
+
+      if (headwayM >= st.len) {
+        // Low-flow link (e.g. 20 vph on Dunmore Tce -> 790m headway > 659m link):
+        // 1 vehicle traverses the link then waits off-link for the remaining headway gap.
+        st.activeCount = 1;
+        st.loopLen = headwayM;
+      } else {
+        st.activeCount = clamp(Math.round(st.len / headwayM), 1, st.count);
+        st.loopLen = Math.max(st.len, st.activeCount * headwayM);
+      }
+
+      // Evenly redistribute vehicles whenever count or loop length changes meaningfully (prevents bunching!)
+      if (prevCount !== st.activeCount || Math.abs(prevLoop - st.loopLen) / Math.max(1, prevLoop) > 0.12) {
+        const spacing = st.loopLen / st.activeCount;
+        for (let i = 0; i < st.activeCount; i++) {
+          vehS[st.start + i] = (i + 0.25) * spacing;
+        }
       }
     }
 
@@ -691,33 +721,28 @@
       const sa525 = t203?.approaches?.find((a) => a.lane === 'SA-525');
       const sa526 = t203?.approaches?.find((a) => a.lane === 'SA-526');
 
-      // Scale active count linearly by measured VPH & speed by empirical/DS operating speed
-      const nbVph = sa523?.mfVph || 1800;
-      const sbVph = sa524?.mfVph || 1300;
+      const nbVph = sa523?.mfVph || (snap.mode === 'horizon' ? Math.round((snap.horizonRow?.amVph || 4786) * 0.55) : 1656);
+      const sbVph = sa524?.mfVph || (snap.mode === 'horizon' ? Math.round((snap.horizonRow?.amVph || 4786) * 0.45) : 1500);
       const ebVph = sa526?.mfVph || 240;
-      const wbVph = sa525?.mfVph || 160;
+      const wbVph = sa525?.mfVph || 180;
 
-      streams[0].activeCount = clamp(Math.round(nbVph / 24), 22, streams[0].count);
-      streams[0].speedMs = clamp((snap.coroSpeedKmh || 20) / 3.6, 2.8, 15.0);
-      streams[0].color = TE.getRegime(sa523?.maxDs).hex;
+      const nbSpd = clamp((snap.coroSpeedKmh || 20) / 3.6, 2.5, 16.0);
+      const sbSpd = clamp(((sa524?.maxDs || 70) > 100 ? 19.5 : 34.0) / 3.6, 4.0, 16.0);
+      const ebSpd = (snap.langEbDs || 60) > 100 ? 1.11 : 4.53; // Google Table 4: 4.0 km/h congested vs 16.3 km/h free-flow
+      const wbSpd = 9.44; // Google Table 4: 34.0 km/h live WB approach
 
-      streams[1].activeCount = clamp(Math.round(sbVph / 24), 18, streams[1].count);
-      streams[1].speedMs = clamp(((sa524?.maxDs || 70) > 100 ? 18 : 34) / 3.6, 4.0, 15.0);
-      streams[1].color = TE.getRegime(sa524?.maxDs).hex;
-
-      streams[2].activeCount = clamp(Math.round((ebVph + (snap.langEbQueueM || 0) * 4) / 18), 8, streams[2].count);
-      streams[2].speedMs = (snap.langEbDs || 60) > 100 ? 1.3 : 4.2;
-      streams[2].color = TE.getRegime(snap.langEbDs).hex;
-
-      streams[3].activeCount = clamp(Math.round(wbVph / 18), 5, streams[3].count);
-      streams[3].speedMs = 6.2;
+      applyLittlesLawStream(streams[0], nbVph, nbSpd, TE.getRegime(sa523?.maxDs).hex);
+      applyLittlesLawStream(streams[1], sbVph, sbSpd, TE.getRegime(sa524?.maxDs).hex);
+      applyLittlesLawStream(streams[2], ebVph, ebSpd, TE.getRegime(snap.langEbDs).hex);
+      applyLittlesLawStream(streams[3], wbVph, wbSpd, 0x67e8f9);
 
       // LI-LO outbound spillover stream ONLY active in After (Approved DA) mode!
+      // Exact Little's Law at 15.8 km/h (4.39 m/s Google live speed):
+      //   20 vph -> ~0.8 veh (1 car / 180s) | 34 vph -> ~1.4 veh (1 car / 106s) | 40 vph -> ~1.7 veh (1 car / 90s)
       if (tState.isAfter && tState.showSpillover && ba) {
-        streams[4].activeCount = clamp(Math.round(ba.approved.amOutVph * 0.9), 10, streams[4].count);
-        streams[4].speedMs = 4.4; // ~15.8 km/h verified Google live speed on Dunmore -> Chasely
+        applyLittlesLawStream(streams[4], ba.approved.amOutVph, 4.39, 0xfb923c);
       } else {
-        streams[4].activeCount = 0;
+        applyLittlesLawStream(streams[4], 0, 4.39, 0xfb923c);
       }
 
       // Apply per-instance colors
@@ -739,12 +764,13 @@
       vehMesh.visible = true;
       signalClock += dt;
       const ct = (tState.snapshot?.byTsc?.['203']?.ct) || 150;
-      // Compressed real-time signal phase cycle (15x real time so engineers can watch stop-line gating smoothly)
-      const phaseFrac = ((signalClock * 12) % ct) / ct;
+      // Real-time 1:1 signal cycle clock
+      const phaseFrac = (signalClock % ct) / ct;
       const langGreen = phaseFrac < 0.22;
       const coroGreen = phaseFrac >= 0.25;
 
       for (const st of streams) {
+        const nLanes = st.lanes.length;
         for (let i = 0; i < st.count; i++) {
           const idx = st.start + i;
           if (i >= st.activeCount) {
@@ -757,15 +783,28 @@
 
           let moveSpd = st.speedMs;
           // Stop-line gating at TSC 203 for Lang Pde EB & Coro Dr NB
-          if (st.id === 'lang_eb' && !langGreen && vehS[idx] > st.len - 85 && vehS[idx] < st.len - 10) {
-            moveSpd = 0.25;
-          } else if (st.id === 'coro_nb' && !coroGreen && st.stopS && vehS[idx] > st.stopS - 65 && vehS[idx] < st.stopS) {
-            moveSpd = 0.35;
+          if (st.id === 'lang_eb' && !langGreen && vehS[idx] > st.len - 60 && vehS[idx] < st.len - 10) {
+            moveSpd = 0.2;
+          } else if (st.id === 'coro_nb' && !coroGreen && st.stopS && vehS[idx] > st.stopS - 50 && vehS[idx] < st.stopS) {
+            moveSpd = 0.3;
           }
 
-          vehS[idx] = (vehS[idx] + moveSpd * dt * 2.4) % st.len;
+          vehS[idx] = (vehS[idx] + moveSpd * dt) % st.loopLen;
+          if (vehS[idx] > st.len) {
+            // Vehicle is currently in the off-link headway gap (accurate low-volume spacing)
+            vehDummy.position.set(0, -500, 0);
+            vehDummy.scale.set(0.001, 0.001, 0.001);
+            vehDummy.updateMatrix();
+            vehMesh.setMatrixAt(idx, vehDummy.matrix);
+            continue;
+          }
+
           const p = samplePolyline(st.pts, vehS[idx]);
-          vehDummy.position.set(p.x, demY(p.x, p.z, 1.45), p.z);
+          const laneOff = st.lanes[i % nLanes];
+          const nx = -p.tz, nz = p.tx;
+          const vx = p.x + nx * laneOff;
+          const vz = p.z + nz * laneOff;
+          vehDummy.position.set(vx, demY(vx, vz, 1.45), vz);
           vehDummy.rotation.set(0, Math.atan2(-p.tz, p.tx), 0);
           vehDummy.scale.set(1, 1, 1);
           vehDummy.updateMatrix();
@@ -994,10 +1033,13 @@
       rebuildQueueEnvelopes(snap);
       rebuildMicroSiteGeometry();
 
-      // Update LI-LO spillover label
+      // Update LI-LO spillover label with exact real-time headway & Little's Law link count
       if (ba) {
+        const q = ba.approved.amOutVph;
+        const hdSec = Math.round(3600 / Math.max(1, q));
+        const nLink = ((q * polylineLength(liloPts)) / (3600 * 4.39)).toFixed(1);
         liloSprite.userData.redraw(
-          ['100% LI-LO OUTBOUND', `+${ba.approved.dunmoreAddAmVph} vph AM (+${ba.approved.dunmorePctMid}%)`, 'Diverted → Dunmore Tce & Chasely St'],
+          ['100% LI-LO OUTBOUND', `+${q} vph AM (1 car / ${hdSec}s)`, `~${nLink} veh on 659m (+${ba.approved.dunmorePctMid}%*)`],
           '#f97316'
         );
       }
